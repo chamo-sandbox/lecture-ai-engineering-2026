@@ -17,7 +17,7 @@ import sqlite_vec
 from app.config import (
     EMBEDDING_DIMENSIONS, EMBEDDING_MAX_TOKENS, EMBEDDING_MODEL,
     RAG_DB, RAG_DOCUMENT_IDS, RAG_SOURCE, RAG_TOP_K, RAG_TREE, get_api_key,
-    RAG_GRAPH, GRAPH_START_K, GRAPH_HOPS, GRAPH_MAX_RESULTS,
+    RAG_GRAPH, GRAPH_START_K, GRAPH_HOPS, GRAPH_MAX_RESULTS, HYBRID_START_K,
 )
 
 
@@ -184,6 +184,46 @@ def search_graph(query: str) -> dict:
     return {"seeds": results, "expanded": expanded[:max(0, GRAPH_MAX_RESULTS - len(results))],
             "max_hops": GRAPH_HOPS}
 
+
+def _preview(page: dict, limit: int = 80) -> str:
+    """ページ本文の冒頭から、タイトルの繰り返しを除いた最初の1文（最大limit文字）を返す。"""
+    text = page["content"].strip()
+    for line in text.split("\n"):
+        line = line.strip()
+        # 先頭の行は、章の名前・タイトルの繰り返し・「演習」のような短い見出しのことが多いので飛ばす
+        if (len(line) < 8 or line == page["title"] or page["title"].startswith(line)
+                or line in page["section"] or page["section"] in line):
+            continue
+        return re.split(r"(?<=[。！？])", line, maxsplit=1)[0][:limit]
+    return ""
+
+
+def search_sections(query: str) -> dict:
+    """宿題・発展: ベクトル検索の上位ページを入口にし、そのページがある章の目次を添えて返す。
+
+    入口のページ（seeds）は本文ごと返す。同じ章のほかのページ（sections）は、
+    タイトルと本文の冒頭1文だけを返す。モデルは目次を見て、必要なページだけを read_page で読む。
+    """
+    hits = search(query)[:HYBRID_START_K]
+    pages = load_pages(RAG_SOURCE)
+    seed_ids = {hit["page_id"] for hit in hits}
+    sections, seen = [], set()
+    for hit in hits:
+        key = (hit["document_id"], hit["section"])
+        if key in seen:
+            continue
+        seen.add(key)
+        sections.append({
+            "lecture": hit["lecture"],
+            "section": hit["section"],
+            "pages": [
+                {"page_id": page["page_id"], "page": page["page"], "title": page["title"],
+                 "preview": _preview(page)}
+                for page in pages
+                if (page["document_id"], page["section"]) == key and page["page_id"] not in seed_ids
+            ],
+        })
+    return {"seeds": hits, "sections": sections}
 
 
 def run_full_context(agent, question: str, model, instructions: str, prompt_template: str):

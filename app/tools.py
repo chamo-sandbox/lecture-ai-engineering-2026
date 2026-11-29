@@ -126,3 +126,30 @@ def search_graph(query: str) -> str:
         return json.dumps({"error": str(e)}, ensure_ascii=False)
     except APIError as e:
         return json.dumps({"error": api_error_message(e.code)}, ensure_ascii=False)
+
+
+def search_sections(query: str) -> str:
+    """講義資料を検索し、上位ページの本文と、そのページがある章の目次（各ページのタイトルと先頭文）を返す。
+
+    queryに調べたい内容を指定する。目次の中に根拠になりそうなページがあれば、read_page で全文を読む。
+    """
+    import sqlite3
+    from google.genai.errors import APIError
+    from app.retrieval import search_sections as search
+
+    try:
+        return json.dumps(search(query), ensure_ascii=False)
+    except (ValueError, OSError, sqlite3.Error) as e:
+        return json.dumps({"error": str(e)}, ensure_ascii=False)
+    except APIError as e:
+        return json.dumps({"error": api_error_message(e.code)}, ensure_ascii=False)
+
+
+def read_page(page_id: str) -> str:
+    """ページID（例: lec03-main-p040）を指定し、そのページの本文と引用情報を返す。"""
+    from app.retrieval import read_page as read
+
+    try:
+        return json.dumps(read(page_id), ensure_ascii=False)
+    except ValueError as e:
+        return json.dumps({"error": str(e)}, ensure_ascii=False)
